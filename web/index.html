@@ -257,13 +257,14 @@ spawnWorker();
 const GIB = 2 ** 30, MM_PART_HEAP = 3 * GIB; // a CHM13 part needs up to ~2.8 GiB loaded
 let heapBytes = 4 * GIB, simd = true;
 const heapProbe = new Promise((resolve) => {
-  const q = parseFloat(qs.get('heapGB')); if (q > 0) return resolve({ bytes: q * GIB, syncAccess: true, simd: true });
-  const w = new Worker('probe_worker.js?v=' + Date.now()), done = (m) => { w.terminate(); resolve(m); }, assume = { bytes: 4 * GIB, syncAccess: true, simd: true }; // no answer: assume a capable browser rather than block it
-  w.onmessage = (e) => done(e.data); w.onerror = () => done(assume); setTimeout(() => done(assume), 15000);
+  const assume = (bytes = 4 * GIB) => ({ bytes, syncAccess: true, simd: true }); // no answer: assume a capable browser rather than block it
+  const q = parseFloat(qs.get('heapGB')); if (q > 0) return resolve(assume(q * GIB));
+  const w = new Worker('probe_worker.js?v=' + Date.now()), done = (m) => { w.terminate(); resolve(m); };
+  w.onmessage = (e) => done(e.data); w.onerror = () => done(assume()); setTimeout(() => done(assume()), 15000);
 }).then((m) => {
   heapBytes = m.bytes; simd = m.simd; window.__heapBytes = m.bytes;
   dev(`heap probe: ${(m.bytes / GIB).toFixed(1)} GiB per worker` + (m.bytes < MM_PART_HEAP ? '; minimap2 pass disabled' : '') + (m.simd ? '' : '; no wasm SIMD, minimap2 pass disabled'));
-  if (!m.syncAccess) blockBrowser('This browser cannot run RYpe: its workers cannot open files in private storage (OPFS synchronous access handles).');
+  if (!m.syncAccess) blockBrowser('its workers cannot open files in private storage (OPFS synchronous access handles).');
   updatePlan(); return m.bytes;
 });
 const mmFits = () => heapBytes >= MM_PART_HEAP && simd;
@@ -275,20 +276,21 @@ const mmFits = () => heapBytes >= MM_PART_HEAP && simd;
 // known to work.
 let browserBlocked = false;
 const BROWSERS_OK = 'Current desktop Chrome, Edge, Safari and Firefox work.';
-function blockBrowser(why) {
+function blockBrowser(reason) { // reason: the clause after "This browser cannot run RYpe:", starting lowercase
   if (browserBlocked) return; // the first reason found is the most specific one (no OPFS at all also fails the probe)
+  const why = `This browser cannot run RYpe: ${reason}`;
   browserBlocked = true; indexReady = false; lastMount = null; window.__error = why;
   worker.terminate(); // a mount may already be in flight; nothing it reports should reach the page
   for (const id of ['consent', 'exampleRow', 'localDetails', 'idxNote', 'cacheRow', 'idxBarRow']) $(id).hidden = true;
   setIdxStatus(`${why} ${BROWSERS_OK}`, true); updateRun();
-  notice('error', 'RYpe cannot run in this browser', `${why.replace(/^This browser cannot run RYpe: /, '').replace(/^\w/, (c) => c.toUpperCase())} ${BROWSERS_OK}`);
+  notice('error', 'RYpe cannot run in this browser', `${reason[0].toUpperCase()}${reason.slice(1)} ${BROWSERS_OK}`);
 }
 function notice(level, title, text) {
   const n = $('browserNotice'); n.dataset.level = level; $('noticeTitle').textContent = title; $('noticeText').textContent = text; n.hidden = false;
 }
 $('noticeClose').onclick = () => { $('browserNotice').hidden = true; };
 function checkBrowser() {
-  if (typeof WebAssembly !== 'object' || !navigator.storage?.getDirectory) return blockBrowser('This browser cannot run RYpe: it has no private file storage for web pages (OPFS), which RYpe needs for the index and the output.');
+  if (typeof WebAssembly !== 'object' || !navigator.storage?.getDirectory) return blockBrowser('it has no private file storage for web pages (OPFS), which RYpe needs for the index and the output.');
   if (!navigator.deviceMemory) notice('warn', 'This browser will be slower', 'It does not report its memory, so RYpe uses one worker per pass and runs slower than in Chrome or Edge.');
 }
 let indexReady = false, running = false, mmUrlOverride = null, indexBuckets = 1, indexDownloading = false, downloadPct = 0; // mmUrlOverride: ?mmi= for the harness, a second pass without a bundle
@@ -364,6 +366,7 @@ function setStep(id, state) {
 }
 function updateRun() {
   $('run').disabled = !r1() || running || !lastMount || browserBlocked; $('run').hidden = running; $('cancel').hidden = !running; // off until an index is chosen (download, stream, local, or the example); while one loads a click says why it has to wait
+  $('exampleRow').hidden = browserBlocked || !!lastMount?.example; // the link to the example is pointless while it is the mounted index
   setStep('stepReads', r1() ? 'ready' : 'waiting');
   if (!running) setStep('stepRun', indexReady && r1() ? 'ready' : 'waiting');
   updatePlan();
@@ -372,11 +375,11 @@ function setRunning(on) { running = on; updateRun(); bars.run.live(on); if (on) 
 
 function setIdxStatus(msg, err) { $('idxStatus').textContent = msg; $('idxStatus').classList.toggle('err', !!err); if (err) setStep('stepIndex', 'error'); }
 function setRunStatus(msg, err) { $('runStatus').textContent = msg; $('runStatus').classList.toggle('err', !!err); if (err) setStep('stepRun', 'error'); }
-function mountLocal(files) {
+function mountLocal(files, extra = {}) { // extra: more mount fields, e.g. { example: true }
   // A .ryxdi is flat apart from inverted/: map by basename so the same code
   // serves the folder picker (webkitRelativePath), drag-drop, and automation.
   const paths = files.map((f) => /^shard\.\d+\.parquet$/.test(f.name) ? 'inverted/' + f.name : f.name);
-  mount('Opening the index…', { source: 'local', files, paths });
+  mount(extra.example ? 'Opening the example index…' : 'Opening the index…', { source: 'local', files, paths, ...extra });
 }
 // A bundle directory holds index.json ({rype: "<dir>/", minimap2: "<file>.mmi"}) next to both
 // indexes, so one URL configures the rype index and the second pass together.
@@ -390,14 +393,19 @@ async function mountUrl(base) {
   if (bundle?.rype) base = new URL(bundle.rype, base).href;
   mount(streaming() ? 'Opening the index from the server…' : 'Loading the human index…', { source: 'url', base, chunkBytes: (parseFloat(qs.get('chunkMB')) || 8) * 1024 * 1024, bundleMm, cache: !streaming() });
 }
+// Put the Index step into a known state: nothing ready, no download bar, no note; the
+// consent card only when asked for. lastMount is set by the caller first (updateRun reads it).
+function resetIndex(status, { step = 'waiting', consent = false } = {}) {
+  indexReady = false; $('consent').hidden = !consent;
+  setStep('stepIndex', step); setIdxStatus(status); setDownloading(false); idxNote(null); updateRun();
+}
 function mount(status, src) {
   if (browserBlocked) return;
-  indexReady = false; exampleActive = false; $('consent').hidden = true; $('exampleRow').hidden = false;
-  setStep('stepIndex', 'busy'); updateRun(); setIdxStatus(status); setDownloading(false); idxNote(null);
   lastMount = { type: 'mount', workers: workerCount(), simulateFail: qs.get('simulateFail'), ...src };
+  resetIndex(status, { step: 'busy' });
   worker.postMessage(lastMount);
 }
-function unmount(status) { indexReady = false; lastMount = null; exampleActive = false; $('consent').hidden = true; $('exampleRow').hidden = false; setStep('stepIndex', 'waiting'); updateRun(); setIdxStatus(status); setDownloading(false); }
+function unmount(status) { lastMount = null; resetIndex(status); }
 // Whether a URL index is kept in browser storage (the default once the user agrees on the
 // consent card) or streamed from the server on every run (slower, nothing stored).
 // ?cache=0 forces streaming for the harness; the choice is remembered in localStorage.
@@ -407,9 +415,10 @@ const streaming = () => qs.has('cache') ? qs.get('cache') === '0' : store.get('r
 let consentBase = null;
 function askConsent(base) {
   if (browserBlocked) return;
-  consentBase = base; indexReady = false; lastMount = null; exampleActive = false;
-  $('consent').hidden = false; $('exampleRow').hidden = false; setStep('stepIndex', 'waiting'); setIdxStatus('Choose how RYpe should get the human index.'); setDownloading(false); idxNote(null); updateRun();
+  consentBase = base; lastMount = null; resetIndex('Choose how RYpe should get the human index.', { consent: true });
 }
+// The human index the way the visitor chose on the consent card, or the card if they have not yet.
+function mountDefault() { if (store.get('rype.cache')) mountUrl(indexUrl); else askConsent(indexUrl); }
 $('consentYes').addEventListener('click', () => { store.set('rype.cache', 'keep'); mountUrl(consentBase); });
 $('consentNo').addEventListener('click', () => { store.set('rype.cache', 'stream'); mountUrl(consentBase); });
 // The example: a 1 Mb slice of chromosome 1 as the index and 4,000 reads (half from that
@@ -418,21 +427,20 @@ $('consentNo').addEventListener('click', () => { store.set('rype.cache', 'stream
 // files are fetched whole and mounted like a local folder rather than read by byte range:
 // static hosts such as GitHub Pages gzip them on the wire, and a Range then addresses the
 // compressed bytes, which breaks the parquet reader (a full response is decoded correctly).
-const EXAMPLE = { dir: 'example/chr1_slice.ryxdi/', files: ['manifest.toml', 'buckets.parquet', 'inverted/shard.0.parquet'], reads: 'example/example.fq.gz' };
-let exampleActive = false;
+const RYXDI_FILES = ['manifest.toml', 'buckets.parquet', 'inverted/shard.0.parquet']; // a one-shard index, as served beside the page and in testdata
+const EXAMPLE = { dir: 'example/chr1_slice.ryxdi/', reads: 'example/example.fq.gz' };
+// GET a URL into a File named by its last path segment (what the pickers would have produced).
+async function fetchFile(url, what) { const r = await fetch(url); if (!r.ok) throw new Error(`${r.status} fetching ${what} (${url})`); return new File([await r.blob()], String(url).split('/').pop()); }
 async function tryExample() {
   if (running || indexDownloading || browserBlocked) return;
-  const get = async (rel, name) => { const r = await fetch(new URL(rel, location.href)); if (!r.ok) throw new Error(`${r.status} fetching the example (${rel})`); return new File([await r.blob()], name); };
   let reads, files;
-  try { [reads, ...files] = await Promise.all([get(EXAMPLE.reads, 'example.fq.gz'), ...EXAMPLE.files.map((f) => get(EXAMPLE.dir + f, f.split('/').pop()))]); }
+  try { [reads, ...files] = await Promise.all([EXAMPLE.reads, ...RYXDI_FILES.map((f) => EXAMPLE.dir + f)].map((rel) => fetchFile(new URL(rel, location.href), 'the example'))); }
   catch (e) { setIdxStatus('Error: ' + e.message, true); window.__error = e.message; return; }
   if (browserBlocked) return; // the probe can block while the example was being fetched
   $('useLocal').checked = false; $('srcLocal').hidden = true; $('localDetails').open = false;
-  $('fq2').value = ''; $('fq2').dispatchEvent(new Event('change')); setFiles('fq1', reads);
-  mountLocal(files); setIdxStatus('Opening the example index…');
-  exampleActive = true; $('exampleRow').hidden = true;
+  clearFiles('fq2'); setFiles('fq1', reads);
+  mountLocal(files, { example: true });
 }
-function leaveExample() { if (store.get('rype.cache')) mountUrl(indexUrl); else askConsent(indexUrl); }
 $('tryExample').addEventListener('click', tryExample);
 // The index download: a bar under the status, and the local picker is off until it ends
 // (a mount posted while the worker is mid-download would race it).
@@ -459,7 +467,7 @@ const indexUrl = new URL(qs.get('index') || DEFAULT_INDEX_URL, location.href).hr
 $('useLocal').addEventListener('click', (e) => e.stopPropagation()); // the checkbox sits in the summary; do not also toggle the details
 $('useLocal').addEventListener('change', () => {
   $('srcLocal').hidden = !$('useLocal').checked; $('localDetails').open = $('useLocal').checked;
-  if (!$('useLocal').checked) return store.get('rype.cache') ? mountUrl(indexUrl) : askConsent(indexUrl);
+  if (!$('useLocal').checked) return mountDefault();
   if ($('idx').files.length) mountLocal([...$('idx').files]); else unmount('Choose a .ryxdi folder.');
 });
 $('idx').addEventListener('change', (e) => {
@@ -468,7 +476,8 @@ $('idx').addEventListener('change', (e) => {
 });
 $('mmFiles').addEventListener('change', updatePlan);
 // × beside each file: empty the input and notify its change listener, no reload needed.
-document.addEventListener('click', (e) => { const b = e.target.closest('button.clear'); if (!b) return; const el = $(b.dataset.clear); el.value = ''; el.dispatchEvent(new Event('change')); });
+const clearFiles = (id) => { const el = $(id); el.value = ''; el.dispatchEvent(new Event('change')); };
+document.addEventListener('click', (e) => { const b = e.target.closest('button.clear'); if (b) clearFiles(b.dataset.clear); });
 
 // Reads: the chosen files show as chips; dropping files fills R1 then R2.
 function renderPicks() {
@@ -726,7 +735,7 @@ function onWorkerMessage(e) {
     indexReady = true; indexBuckets = d.buckets; setStep('stepIndex', 'ready'); updateRun(); setDownloading(false);
     window.__mount = { cached: d.cached, source: d.source };
     const mmNote = lastMount?.bundleMm ? ', with a minimap2 check for short reads' : '';
-    if (exampleActive) { setIdxStatus('Example index ready: a 1 Mb slice of human chromosome 1, with 4,000 reads in R1.'); idxNote('', 'Use the full human index instead', leaveExample); }
+    if (lastMount?.example) { setIdxStatus('Example index ready: a 1 Mb slice of human chromosome 1, with 4,000 reads in R1.'); idxNote('', 'Use the full human index instead', mountDefault); }
     else if (d.cached) setIdxStatus(`Human index ready, stored in this browser${mmNote}.`);
     else if (d.source === 'url') { setIdxStatus(`Index ready, streamed from the server on every run (slower)${mmNote}.`); idxNote('', 'Download and keep it instead', () => { store.set('rype.cache', 'keep'); mountUrl(lastMount.base); }); }
     else setIdxStatus(`Index ready: ${fmt(d.buckets)} bucket(s), ${fmtBytes(d.shardBytes)}${mmNote}.`);
@@ -817,12 +826,11 @@ else if (qs.get('demo') === 'manual') { // uploads via the pickers; ?index= keep
     const idx = qs.get('idx') || 'wol2_12', paired = !!qs.get('paired');
     demoOptions();
     const base = new URL('../testdata/', location.href).href;
-    const get = async (rel, name) => { const r = await fetch(base + rel); if (!r.ok) throw new Error(`demo fetch ${rel}: ${r.status}`); return new File([await r.blob()], name || rel.split('/').pop()); };
+    const get = (rel) => fetchFile(base + rel, 'the demo');
     if (qs.get('src') === 'url') { const u = qs.get('bundle') ? new URL(qs.get('bundle') + '/', base).href : base + idx + '.ryxdi/'; if (qs.get('consent') === 'ask') askConsent(u); else mountUrl(u); } // bundle= may be absolute; consent=ask shows the consent card
     else {
       useLocalIndex();
-      const rels = ['manifest.toml', 'buckets.parquet', 'inverted/shard.0.parquet'];
-      mountLocal(await Promise.all(rels.map((r) => get(`${idx}.ryxdi/${r}`))));
+      mountLocal(await Promise.all(RYXDI_FILES.map((r) => get(`${idx}.ryxdi/${r}`))));
     }
     if (qs.get('mm') === 'url') mmUrlOverride = base + (qs.get('mmi') || 'chm13_sr_parts.mmi');
     const gz = qs.get('gz') === 'multi' ? '.multi.fq.gz' : qs.get('gz') ? '.fq.gz' : '.fq';
@@ -833,8 +841,7 @@ else if (qs.get('demo') === 'manual') { // uploads via the pickers; ?index= keep
     window.__start();
   })();
 } else if (store.get('rype.cache') && store.get('rype.paused')) pausedState('Download stopped last time. What is already downloaded is kept.', indexUrl);
-else if (store.get('rype.cache')) mountUrl(indexUrl);
-else askConsent(indexUrl); // first visit: nothing is downloaded until the user says so
+else mountDefault(); // first visit: the consent card, so nothing is downloaded until the user says so
 </script>
 </body>
 </html>
