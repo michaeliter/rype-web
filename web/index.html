@@ -95,6 +95,20 @@
   #barRow { max-width:380px; margin-top:4px; } /* sits under the funnel, flush with its width */
   .barRow .pct { font-variant-numeric:tabular-nums; color:var(--soft); font-size:.95rem; min-width:3.5em; }
   .quiet.off { opacity:.5; pointer-events:none; }
+  /* Browser notice: a small card pinned to the top-right corner. Yellow (ripe) for a warning
+     the page can live with, red (bad) when RYpe cannot run here at all. */
+  .notice { position:fixed; top:16px; right:16px; z-index:20; max-width:360px; display:flex; gap:12px; align-items:flex-start; padding:14px 40px 14px 16px; border-radius:14px; background:var(--paper); color:var(--ink); border:1.5px solid var(--tone); box-shadow:0 14px 36px -14px rgba(0,0,0,.35); font-size:.95rem; line-height:1.4; animation:noticeIn .35s ease-out; }
+  .notice[data-level=warn] { --tone:var(--ripe); }
+  .notice[data-level=error] { --tone:var(--bad); }
+  .notice[data-level=warn] .icoError, .notice[data-level=error] .icoWarn { display:none; }
+  .notice svg { flex:none; width:24px; height:24px; color:var(--tone); }
+  .notice strong { display:block; margin-bottom:2px; }
+  .notice p { margin:0; color:var(--soft); }
+  .notice .close { position:absolute; top:8px; right:8px; width:28px; height:28px; border:0; border-radius:50%; background:transparent; color:var(--soft); font:inherit; font-size:1.25rem; line-height:1; cursor:pointer; }
+  .notice .close:hover { background:color-mix(in srgb, var(--tone) 20%, transparent); color:var(--ink); }
+  @keyframes noticeIn { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
+  @media (max-width:600px) { .notice { left:16px; right:16px; max-width:none; } }
+  @media (prefers-reduced-motion: reduce) { .notice { animation:none; } }
   /* Consent: an inline card in the Index step, so a visitor can look around (or run the
      example) before agreeing to any download. */
   .consent { margin-top:12px; border:1.5px solid var(--ripe); background:var(--paper); border-radius:16px; padding:18px 20px 20px; }
@@ -135,12 +149,19 @@
 </header>
 <main>
 
+  <aside id="browserNotice" class="notice" role="alert" hidden>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+      <path class="icoWarn" d="M12 3 2.5 20h19L12 3z"/><circle class="icoError" cx="12" cy="12" r="9.5"/>
+      <path d="M12 9v5"/><circle cx="12" cy="17" r=".6" fill="currentColor"/>
+    </svg>
+    <div><strong id="noticeTitle"></strong><p id="noticeText"></p></div>
+    <button class="close" id="noticeClose" aria-label="Dismiss">&times;</button>
+  </aside>
   <ol class="stem">
     <li class="step" id="stepIndex" data-state="waiting">
       <svg class="fruit" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="10"/><path class="stalk" d="M13 4v-3"/></svg>
       <h2>Index</h2>
       <p id="idxStatus" class="status">Loading the human index…</p>
-      <p id="browserNote" class="quiet" hidden style="margin-top:6px"></p>
       <div id="idxBarRow" class="barRow" hidden><svg id="idxBar" class="helix" role="progressbar" aria-label="Index download"></svg><span id="idxPct" class="pct">0%</span><button id="idxStop" class="linkish">Stop download</button></div>
       <section id="consent" class="consent" hidden aria-labelledby="consentTitle">
         <h3 id="consentTitle">Keep the human index in this browser?</h3>
@@ -258,10 +279,15 @@ function blockBrowser(why) {
   browserBlocked = true; indexReady = false; lastMount = null; window.__error = why;
   for (const id of ['consent', 'exampleRow', 'localDetails', 'idxNote', 'cacheRow', 'idxBarRow']) $(id).hidden = true;
   setIdxStatus(`${why} ${BROWSERS_OK}`, true); updateRun();
+  notice('error', 'RYpe cannot run in this browser', `${why.replace(/^This browser cannot run RYpe: /, '').replace(/^\w/, (c) => c.toUpperCase())} ${BROWSERS_OK}`);
 }
+function notice(level, title, text) {
+  const n = $('browserNotice'); n.dataset.level = level; $('noticeTitle').textContent = title; $('noticeText').textContent = text; n.hidden = false;
+}
+$('noticeClose').onclick = () => { $('browserNotice').hidden = true; };
 function checkBrowser() {
   if (typeof WebAssembly !== 'object' || !navigator.storage?.getDirectory) return blockBrowser('This browser cannot run RYpe: it has no private file storage for web pages (OPFS), which RYpe needs for the index and the output.');
-  if (!navigator.deviceMemory) { $('browserNote').hidden = false; $('browserNote').textContent = 'This browser does not report its memory, so RYpe uses one worker per pass and runs slower than in Chrome or Edge.'; }
+  if (!navigator.deviceMemory) notice('warn', 'This browser will be slower', 'It does not report its memory, so RYpe uses one worker per pass and runs slower than in Chrome or Edge.');
 }
 let indexReady = false, running = false, mmUrlOverride = null, indexBuckets = 1, indexDownloading = false, downloadPct = 0; // mmUrlOverride: ?mmi= for the harness, a second pass without a bundle
 const fmt = (n) => n.toLocaleString();
