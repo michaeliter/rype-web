@@ -77,7 +77,9 @@ skips for the human and CHM13 cases; that is expected, not a failure.
   `web/spool_worker.js`, not the coordinator, because OPFS promises are not
   serviced in a worker saturated with 256 MB batch messages.
 - **Consent and caching.** `localStorage` `rype.cache` is `keep` or `stream`;
-  `?cache=0` forces streaming. The consent card is inline in the Index step and
+  `?cache=0` forces streaming; `rype.paused` is set by Stop download and makes the
+  next visit show the stopped state (resume link) instead of resuming by itself.
+  The consent card is inline in the Index step and
   nothing mounts (so RYpen stays disabled) until it is answered; `web/example/`
   (a chromosome 1 slice index and 4,000 reads) runs without it, streamed, `?example=1`. The mount message carries `cache`; the worker
   only writes to OPFS when `source === 'url'` and `cache !== false`.

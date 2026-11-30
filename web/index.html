@@ -332,6 +332,7 @@ function mountLocal(files) {
 async function mountUrl(base) {
   if (!base.endsWith('/')) base += '/';
   navigator.storage?.persist?.().catch(() => {}); // ask the browser not to evict the downloaded indexes
+  store.set('rype.paused', null); // mounting (or resuming) ends a stopped download's pause
   let bundle = null;
   try { const r = await fetch(base + 'index.json'); if (r.ok) bundle = await r.json(); } catch {}
   const bundleMm = bundle?.rype && bundle.minimap2 ? new URL(bundle.minimap2, base).href : null;
@@ -387,13 +388,15 @@ let idxNoteAction = null;
 function idxNote(text, button, action) { $('idxNote').hidden = text == null; $('idxNoteText').textContent = text || ''; $('idxNoteBtn').textContent = button || ''; $('idxNoteBtn').hidden = !button; idxNoteAction = action || null; }
 $('idxNoteBtn').addEventListener('click', () => idxNoteAction?.());
 // Stop download: replace the worker (the only way to interrupt its fetches). The committed
-// part stays in storage and the next mount resumes from it.
+// part stays in storage and the next mount resumes from it. The stop is remembered
+// (`rype.paused`), so a later visit shows this same state instead of resuming by itself.
 $('idxStop').addEventListener('click', () => {
   if (!indexDownloading || running) return;
   const pct = downloadPct, base = lastMount?.base; worker.terminate(); spawnWorker();
-  unmount(`Download stopped at ${pct}%. What is already downloaded is kept and resumes.`);
-  idxNote('', 'Resume the download', () => mountUrl(base || indexUrl));
+  store.set('rype.paused', true);
+  pausedState(`Download stopped at ${pct}%. What is already downloaded is kept and resumes.`, base || indexUrl);
 });
+function pausedState(status, base) { unmount(status); idxNote('', 'Resume the download', () => mountUrl(base)); }
 const indexUrl = new URL(qs.get('index') || DEFAULT_INDEX_URL, location.href).href; // ?index= may be relative to the page
 $('useLocal').addEventListener('click', (e) => e.stopPropagation()); // the checkbox sits in the summary; do not also toggle the details
 $('useLocal').addEventListener('change', () => {
@@ -768,7 +771,8 @@ else if (qs.get('demo') === 'manual') { // uploads via the pickers; ?index= keep
     if (qs.get('rt')) { await detecting; document.querySelector(`input[name=rt][value=${qs.get('rt')}]`).click(); }
     window.__start();
   })();
-} else if (store.get('rype.cache')) mountUrl(indexUrl);
+} else if (store.get('rype.cache') && store.get('rype.paused')) pausedState('Download stopped last time. What is already downloaded is kept.', indexUrl);
+else if (store.get('rype.cache')) mountUrl(indexUrl);
 else askConsent(indexUrl); // first visit: nothing is downloaded until the user says so
 </script>
 </body>
