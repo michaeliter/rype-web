@@ -35,7 +35,8 @@ under `docs/rype/`.
   9 GB for the minimap2 index on the first short-read run. Allow roughly 15 GB
   free. Declining stores nothing and streams the index from the server on every
   run, which is much slower. The stored files can be removed at any time from
-  the Index card.
+  the Index card. Nothing is fetched until you choose; the built-in example
+  (Index card, "Try the example") runs without either.
 - **Server**: the default index bundle is
   `https://ftp.microbio.me/pub/rype/host-filter/v1/`, which serves `Range` and
   CORS headers. `?index=<url>` points the page at another bundle.
@@ -80,7 +81,8 @@ Measurements, design notes and the history behind these choices are in
 
 | Path | What it is |
 |---|---|
-| `web/index.html` | The page: UI, consent dialog, progress, report. Reads the demo query parameters listed under Tests. |
+| `web/index.html` | The page: UI, consent card, progress, report. Reads the demo query parameters listed under Tests. |
+| `web/example/` | The built-in example: a 1 Mb slice of chromosome 1 as a `.ryxdi` and 4,000 reads (half from it, half random). Streamed from beside the page, nothing stored, no consent needed. |
 | `web/worker.js`, `web/classifier.js`, `web/mm_worker.js`, `web/spool_worker.js`, `web/gzip_worker.js`, `web/probe_worker.js`, `web/fsutil.js` | Coordinator, RYpe workers, minimap2 workers, OPFS spool, gzip pool, wasm heap probe, shared WORKERFS and byte-range helpers. |
 | `web/rype_mask.{js,wasm}` | **Built artifact.** RYpe + `src/mask.c` + `src/gz.c`, produced by `build.sh`. Not committed. |
 | `web/mm_filter.{js,wasm}` | **Built artifact.** minimap2 + `src/mm.c`, produced by `build_mm2.sh` and `build.sh`. Not committed. |
@@ -143,7 +145,7 @@ the wasm heap probe. The `?demo=1` hooks used
 by the tests drive the same worker paths without file dialogs, e.g.
 `?demo=1&idx=wol2_12&src=url&paired=1&mode=classify&thr=0.1&batchMB=0.5`
 (`idx`, `src=url|local`, `paired`, `mode=filter|classify`, `thr`, `gz=1|multi`,
-`gzout`, `r1`, `rt=short|long`, `bundle`, `consent=ask`, `simulateFail`,
+`gzout`, `r1`, `rt=short|long`, `bundle`, `consent=ask`, `example=1`, `simulateFail`,
 `mmSimulateFail`).
 
 ## Tests

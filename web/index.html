@@ -95,12 +95,12 @@
   #barRow { max-width:380px; margin-top:4px; } /* sits under the funnel, flush with its width */
   .barRow .pct { font-variant-numeric:tabular-nums; color:var(--soft); font-size:.95rem; min-width:3.5em; }
   .quiet.off { opacity:.5; pointer-events:none; }
-  /* Consent: a native dialog, so focus, Escape and the backdrop come for free. */
-  dialog.consent { border:0; border-radius:20px; padding:28px 30px; max-width:min(480px, calc(100vw - 32px)); background:var(--paper); color:var(--ink); box-shadow:0 30px 80px -30px rgba(0,0,0,.5); }
-  dialog.consent::backdrop { background:color-mix(in srgb, #1e2816 55%, transparent); backdrop-filter:blur(3px); }
-  dialog.consent h2 { margin-bottom:12px; }
-  dialog.consent p { margin:0 0 12px; color:var(--soft); }
-  dialog.consent .actions { margin-top:20px; flex-wrap:wrap; }
+  /* Consent: an inline card in the Index step, so a visitor can look around (or run the
+     example) before agreeing to any download. */
+  .consent { margin-top:12px; border:1.5px solid var(--ripe); background:var(--paper); border-radius:16px; padding:18px 20px 20px; }
+  .consent h3 { font-family:"Fraunces", Georgia, serif; font-variation-settings:"SOFT" 60, "opsz" 36; font-weight:600; font-size:1.15rem; line-height:1.25; margin:0 0 8px; letter-spacing:-.01em; }
+  .consent p { margin:0 0 10px; color:var(--soft); }
+  .consent .actions { margin-top:14px; flex-wrap:wrap; }
   /* Progress: a double helix unfurling from a peeled banana (see helixBar). Drawn at 440x48 and scaled uniformly. */
   .helix { display:block; width:100%; max-width:440px; height:auto; flex:1; min-width:0; }
   #barRow .helix { max-width:320px; }
@@ -129,7 +129,7 @@
     <div class="mark">RYpe: Human DNA Filtration</div>
     <div class="hero-body"><div>
     <h1>RYpen your reads.</h1>
-    <p class="lede">Drop a FASTQ and this tab picks the human reads out of it. The human index downloads once and stays in this browser; <b>your reads never leave your computer.</b></p>
+    <p class="lede">Drop a FASTQ and this tab picks the human reads out of it. The human index downloads once and stays in this browser if you let it; <b>your reads never leave your computer.</b></p>
     </div><img class="hero-logo" src="logo.png" alt="A peeled banana with a strand of DNA rising from it"></div>
   </div>
 </header>
@@ -141,7 +141,15 @@
       <h2>Index</h2>
       <p id="idxStatus" class="status">Loading the human index…</p>
       <div id="idxBarRow" class="barRow" hidden><svg id="idxBar" class="helix" role="progressbar" aria-label="Index download"></svg><span id="idxPct" class="pct">0%</span><button id="idxStop" class="linkish">Stop download</button></div>
+      <section id="consent" class="consent" hidden aria-labelledby="consentTitle">
+        <h3 id="consentTitle">Keep the human index in this browser?</h3>
+        <p>RYpe needs an index of the human pangenome, about 1.8 GB. Downloading it once into this browser's private storage means every run starts right away. For short reads, a 9 GB minimap2 index is downloaded the same way during your first run.</p>
+        <p>Nothing is uploaded, and you can remove the stored files at any time with the Remove link under Index.</p>
+        <p>If you would rather store nothing, RYpe streams the index from the server on every run, which is much slower.</p>
+        <div class="actions"><button id="consentYes" class="primary">Download and keep it</button><button id="consentNo" class="secondary">Stream it each time</button></div>
+      </section>
       <p id="idxNote" class="quiet" hidden style="margin-top:6px"><span id="idxNoteText"></span> <button id="idxNoteBtn" class="linkish"></button></p>
+      <p id="exampleRow" class="quiet" style="margin-top:10px">Just looking? <button id="tryExample" class="linkish">Try the example</button>: a slice of human chromosome 1 and 4,000 short reads, half of them human. About 1.5 MB, nothing stored.</p>
       <p id="cacheRow" class="quiet" hidden style="margin-top:6px">Stored in this browser: <span id="cacheBytes"></span>. <button id="clearCache" class="linkish">Remove</button></p>
       <details class="quiet" id="localDetails">
         <summary><input id="useLocal" type="checkbox" aria-label="Use a local index instead"> Use a local index instead <a class="aside" href="https://ftp.microbio.me/pub/rype/host-filter/v1/" target="_blank" rel="noopener" onclick="event.stopPropagation()">Download manually here</a></summary>
@@ -204,13 +212,6 @@
 
   <footer class="quiet">RYpe is open source: <a href="https://github.com/the-miint/rype-web">source code</a> and <a href="THIRD_PARTY_LICENSES.txt">third-party licenses</a>.</footer>
 
-  <dialog id="consent" class="consent" aria-labelledby="consentTitle">
-    <h2 id="consentTitle">Keep the human index in this browser?</h2>
-    <p>RYpe needs an index of the human pangenome, about 1.8 GB. Downloading it once into this browser's private storage means every run starts right away. For short reads, a 9 GB minimap2 index is downloaded the same way during your first run.</p>
-    <p>Nothing is uploaded, and you can remove the stored files at any time with the Remove link under Index.</p>
-    <p>If you would rather store nothing, RYpe streams the index from the server on every run, which is much slower.</p>
-    <div class="actions"><button id="consentYes" class="primary">Download and keep it</button><button id="consentNo" class="secondary">Stream it each time</button></div>
-  </dialog>
 </main>
 
 <script>
@@ -311,7 +312,7 @@ function setStep(id, state) {
   if (state === 'ready' && !still) anime.animate(el.querySelector('.fruit'), { scale: [1, 1.3, 1], duration: 550, ease: 'outBack' });
 }
 function updateRun() {
-  $('run').disabled = !r1() || running; $('run').hidden = running; $('cancel').hidden = !running; // enabled before the index is ready so a click can say why it has to wait
+  $('run').disabled = !r1() || running || !lastMount; $('run').hidden = running; $('cancel').hidden = !running; // off until an index is chosen (download, stream, local, or the example); while one loads a click says why it has to wait
   setStep('stepReads', r1() ? 'ready' : 'waiting');
   if (!running) setStep('stepRun', indexReady && r1() ? 'ready' : 'waiting');
   updatePlan();
@@ -338,26 +339,48 @@ async function mountUrl(base) {
   mount(streaming() ? 'Opening the index from the server…' : 'Loading the human index…', { source: 'url', base, chunkBytes: (parseFloat(qs.get('chunkMB')) || 8) * 1024 * 1024, bundleMm, cache: !streaming() });
 }
 function mount(status, src) {
-  indexReady = false; setStep('stepIndex', 'busy'); updateRun(); setIdxStatus(status); setDownloading(false); idxNote(null);
+  indexReady = false; exampleActive = false; $('consent').hidden = true; $('exampleRow').hidden = false;
+  setStep('stepIndex', 'busy'); updateRun(); setIdxStatus(status); setDownloading(false); idxNote(null);
   lastMount = { type: 'mount', workers: workerCount(), simulateFail: qs.get('simulateFail'), ...src };
   worker.postMessage(lastMount);
 }
-function unmount(status) { indexReady = false; lastMount = null; setStep('stepIndex', 'waiting'); updateRun(); setIdxStatus(status); setDownloading(false); }
-// Whether a URL index is kept in browser storage (the default once the user agrees in the
-// consent dialog) or streamed from the server on every run (slower, nothing stored).
+function unmount(status) { indexReady = false; lastMount = null; exampleActive = false; $('consent').hidden = true; $('exampleRow').hidden = false; setStep('stepIndex', 'waiting'); updateRun(); setIdxStatus(status); setDownloading(false); }
+// Whether a URL index is kept in browser storage (the default once the user agrees on the
+// consent card) or streamed from the server on every run (slower, nothing stored).
 // ?cache=0 forces streaming for the harness; the choice is remembered in localStorage.
 const streaming = () => qs.has('cache') ? qs.get('cache') === '0' : store.get('rype.cache') === 'stream';
+// The consent card sits in the Index step. Until it is answered no index is mounted, so
+// RYpen stays off, but the rest of the page (and the example) can be used freely.
 let consentBase = null;
-function askConsent(base) { consentBase = base; $('consent').showModal(); }
-$('consentYes').addEventListener('click', () => { store.set('rype.cache', 'keep'); $('consent').close(); mountUrl(consentBase); });
-$('consentNo').addEventListener('click', () => { store.set('rype.cache', 'stream'); $('consent').close(); mountUrl(consentBase); });
-$('consent').addEventListener('cancel', (e) => e.preventDefault()); // Escape must not leave the page with no index and no answer
+function askConsent(base) {
+  consentBase = base; indexReady = false; lastMount = null; exampleActive = false;
+  $('consent').hidden = false; $('exampleRow').hidden = false; setStep('stepIndex', 'waiting'); setIdxStatus('Choose how RYpe should get the human index.'); setDownloading(false); idxNote(null); updateRun();
+}
+$('consentYes').addEventListener('click', () => { store.set('rype.cache', 'keep'); mountUrl(consentBase); });
+$('consentNo').addEventListener('click', () => { store.set('rype.cache', 'stream'); mountUrl(consentBase); });
+// The example: a 1 Mb slice of chromosome 1 as the index and 4,000 reads (half from that
+// slice, half random), both served beside the page. Streamed, never stored, no consent
+// needed; the reads are put in the R1 picker so one click on RYpen shows a run end to end.
+const EXAMPLE = { index: new URL('example/chr1_slice.ryxdi/', location.href).href, reads: new URL('example/example.fq.gz', location.href).href };
+let exampleActive = false;
+async function tryExample() {
+  if (running || indexDownloading) return;
+  let reads;
+  try { const r = await fetch(EXAMPLE.reads); if (!r.ok) throw new Error(`${r.status} fetching the example reads`); reads = new File([await r.blob()], 'example.fq.gz'); }
+  catch (e) { setIdxStatus('Error: ' + e.message, true); window.__error = e.message; return; }
+  $('useLocal').checked = false; $('srcLocal').hidden = true; $('localDetails').open = false;
+  $('fq2').value = ''; $('fq2').dispatchEvent(new Event('change')); setFiles('fq1', reads);
+  mount('Opening the example index…', { source: 'url', base: EXAMPLE.index, chunkBytes: 8 * 1024 * 1024, bundleMm: null, cache: false });
+  exampleActive = true; $('exampleRow').hidden = true;
+}
+function leaveExample() { if (store.get('rype.cache')) mountUrl(indexUrl); else askConsent(indexUrl); }
+$('tryExample').addEventListener('click', tryExample);
 // The index download: a bar under the status, and the local picker is off until it ends
 // (a mount posted while the worker is mid-download would race it).
 function setDownloading(on, done = 0, total = 0) {
   indexDownloading = on; downloadPct = total ? Math.floor(100 * done / total) : 0;
   $('idxBarRow').hidden = !on; bars.idx.live(on); bars.idx.set(total ? done / total : 0); $('idxPct').textContent = `${downloadPct}%`;
-  for (const id of ['useLocal', 'idx', 'mmFiles']) $(id).disabled = on;
+  for (const id of ['useLocal', 'idx', 'mmFiles', 'tryExample']) $(id).disabled = on;
   $('localDetails').classList.toggle('off', on);
 }
 let idxNoteAction = null;
@@ -375,7 +398,7 @@ const indexUrl = new URL(qs.get('index') || DEFAULT_INDEX_URL, location.href).hr
 $('useLocal').addEventListener('click', (e) => e.stopPropagation()); // the checkbox sits in the summary; do not also toggle the details
 $('useLocal').addEventListener('change', () => {
   $('srcLocal').hidden = !$('useLocal').checked; $('localDetails').open = $('useLocal').checked;
-  if (!$('useLocal').checked) return mountUrl(indexUrl);
+  if (!$('useLocal').checked) return store.get('rype.cache') ? mountUrl(indexUrl) : askConsent(indexUrl);
   if ($('idx').files.length) mountLocal([...$('idx').files]); else unmount('Choose a .ryxdi folder.');
 });
 $('idx').addEventListener('change', (e) => {
@@ -444,6 +467,7 @@ const mmUrl = () => mmUrlOverride || (!$('useLocal').checked && lastMount?.bundl
 function mmAvailable() { return !!mmUrl() || [...$('mmFiles').files].some((f) => /\.mmi$/i.test(f.name)); }
 function updatePlan() {
   const rt = radio('rt'), el = $('plan');
+  if (!lastMount && !running) { el.textContent = 'Choose an index first: download it, stream it, or try the example.'; return; }
   if (!r1() || !rt) { el.textContent = mode === 'classify' ? 'Classify: one row per read and bucket.' : 'Human reads are picked out and the rest is handed back as FASTQ.'; return; }
   const thr = `containment threshold ${threshold()}`;
   if (mode === 'classify') el.textContent = `Classify with RYpe, ${thr}.`;
@@ -640,7 +664,8 @@ function onWorkerMessage(e) {
     indexReady = true; indexBuckets = d.buckets; setStep('stepIndex', 'ready'); updateRun(); setDownloading(false);
     window.__mount = { cached: d.cached, source: d.source };
     const mmNote = lastMount?.bundleMm ? ', with a minimap2 check for short reads' : '';
-    if (d.cached) setIdxStatus(`Human index ready, stored in this browser${mmNote}.`);
+    if (exampleActive) { setIdxStatus('Example index ready: a 1 Mb slice of human chromosome 1, with 4,000 reads in R1. Nothing is stored.'); idxNote('', 'Use the full human index instead', leaveExample); }
+    else if (d.cached) setIdxStatus(`Human index ready, stored in this browser${mmNote}.`);
     else if (d.source === 'url') { setIdxStatus(`Index ready, streamed from the server on every run (slower)${mmNote}.`); idxNote('', 'Download and keep it instead', () => { store.set('rype.cache', 'keep'); mountUrl(lastMount.base); }); }
     else setIdxStatus(`Index ready: ${fmt(d.buckets)} bucket(s), ${fmtBytes(d.shardBytes)}${mmNote}.`);
     $('cacheRow').hidden = !d.cacheBytes; $('cacheBytes').textContent = fmtBytes(d.cacheBytes || 0);
@@ -709,7 +734,8 @@ function batchBytes() {
 // mmi=<testdata .mmi> without a bundle), rt=short|long (override the detection), thr=X,
 // gzout=1, mode=classify, batchMB=N, workers=N, mmWorkers=N, simulateFail=<seq>,
 // mmSimulateFail=<seq> (one minimap2 part worker fails on that batch; tests the memory fallback),
-// cache=0 (stream a URL index instead of storing it), consent=ask (show the storage dialog in demo mode).
+// cache=0 (stream a URL index instead of storing it), consent=ask (show the consent card in demo mode),
+// example=1 (the built-in example: its index and reads, no consent).
 // ?demo=manual: the harness fills the pickers itself (real disk files) and calls __start().
 window.__start = () => { const w = setInterval(() => { if (window.__error) clearInterval(w); else if (indexReady) { clearInterval(w); updateRun(); startRun(); } }, 50); };
 function demoOptions() {
@@ -718,7 +744,8 @@ function demoOptions() {
 }
 function useLocalIndex() { $('useLocal').checked = true; $('srcLocal').hidden = false; $('localDetails').open = true; }
 renderPicks();
-if (qs.get('demo') === 'manual') { // uploads via the pickers; ?index= keeps the URL index (reads still uploaded)
+if (qs.get('example')) { tryExample(); if (qs.get('demo')) { demoOptions(); window.__start(); } } // ?example=1: straight into the example
+else if (qs.get('demo') === 'manual') { // uploads via the pickers; ?index= keeps the URL index (reads still uploaded)
   demoOptions(); if (qs.get('index')) mountUrl(indexUrl); else { useLocalIndex(); unmount('Choose a .ryxdi folder.'); }
   $('idx').removeAttribute('webkitdirectory'); $('idx').removeAttribute('directory'); // automation cannot fill a directory picker
 } else if (qs.get('demo')) {
@@ -727,7 +754,7 @@ if (qs.get('demo') === 'manual') { // uploads via the pickers; ?index= keeps the
     demoOptions();
     const base = new URL('../testdata/', location.href).href;
     const get = async (rel, name) => { const r = await fetch(base + rel); if (!r.ok) throw new Error(`demo fetch ${rel}: ${r.status}`); return new File([await r.blob()], name || rel.split('/').pop()); };
-    if (qs.get('src') === 'url') { const u = qs.get('bundle') ? new URL(qs.get('bundle') + '/', base).href : base + idx + '.ryxdi/'; if (qs.get('consent') === 'ask') askConsent(u); else mountUrl(u); } // bundle= may be absolute; consent=ask shows the dialog
+    if (qs.get('src') === 'url') { const u = qs.get('bundle') ? new URL(qs.get('bundle') + '/', base).href : base + idx + '.ryxdi/'; if (qs.get('consent') === 'ask') askConsent(u); else mountUrl(u); } // bundle= may be absolute; consent=ask shows the consent card
     else {
       useLocalIndex();
       const rels = ['manifest.toml', 'buckets.parquet', 'inverted/shard.0.parquet'];
