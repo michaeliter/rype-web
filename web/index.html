@@ -276,7 +276,9 @@ const mmFits = () => heapBytes >= MM_PART_HEAP && simd;
 let browserBlocked = false;
 const BROWSERS_OK = 'Current desktop Chrome, Edge, Safari and Firefox work.';
 function blockBrowser(why) {
+  if (browserBlocked) return; // the first reason found is the most specific one (no OPFS at all also fails the probe)
   browserBlocked = true; indexReady = false; lastMount = null; window.__error = why;
+  worker.terminate(); // a mount may already be in flight; nothing it reports should reach the page
   for (const id of ['consent', 'exampleRow', 'localDetails', 'idxNote', 'cacheRow', 'idxBarRow']) $(id).hidden = true;
   setIdxStatus(`${why} ${BROWSERS_OK}`, true); updateRun();
   notice('error', 'RYpe cannot run in this browser', `${why.replace(/^This browser cannot run RYpe: /, '').replace(/^\w/, (c) => c.toUpperCase())} ${BROWSERS_OK}`);
@@ -424,6 +426,7 @@ async function tryExample() {
   let reads, files;
   try { [reads, ...files] = await Promise.all([get(EXAMPLE.reads, 'example.fq.gz'), ...EXAMPLE.files.map((f) => get(EXAMPLE.dir + f, f.split('/').pop()))]); }
   catch (e) { setIdxStatus('Error: ' + e.message, true); window.__error = e.message; return; }
+  if (browserBlocked) return; // the probe can block while the example was being fetched
   $('useLocal').checked = false; $('srcLocal').hidden = true; $('localDetails').open = false;
   $('fq2').value = ''; $('fq2').dispatchEvent(new Event('change')); setFiles('fq1', reads);
   mountLocal(files); setIdxStatus('Opening the example index…');

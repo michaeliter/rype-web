@@ -46,7 +46,10 @@ under `docs/rype/`.
   CORS headers. `?index=<url>` points the page at another bundle. The server
   must send the index files uncompressed: byte ranges address the bytes on the
   wire, so a host that gzips `.parquet` responses (GitHub Pages does) breaks
-  the reader, and the page refuses such a URL with a message saying so.
+  the reader. The page refuses such a URL with a message saying so when it
+  can see the `Content-Encoding` header, which is the case same-origin or
+  when the host lists it in `Access-Control-Expose-Headers`; otherwise the
+  failure surfaces as a parquet decode error.
 
 ## How it works
 
