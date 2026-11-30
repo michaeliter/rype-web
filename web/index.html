@@ -360,18 +360,22 @@ function askConsent(base) {
 $('consentYes').addEventListener('click', () => { store.set('rype.cache', 'keep'); mountUrl(consentBase); });
 $('consentNo').addEventListener('click', () => { store.set('rype.cache', 'stream'); mountUrl(consentBase); });
 // The example: a 1 Mb slice of chromosome 1 as the index and 4,000 reads (half from that
-// slice, half random), both served beside the page. Streamed, never stored, no consent
-// needed; the reads are put in the R1 picker so one click on RYpen shows a run end to end.
-const EXAMPLE = { index: new URL('example/chr1_slice.ryxdi/', location.href).href, reads: new URL('example/example.fq.gz', location.href).href };
+// slice, half random), both served beside the page. Never stored, no consent needed; the
+// reads are put in the R1 picker so one click on RYpen shows a run end to end. The index
+// files are fetched whole and mounted like a local folder rather than read by byte range:
+// static hosts such as GitHub Pages gzip them on the wire, and a Range then addresses the
+// compressed bytes, which breaks the parquet reader (a full response is decoded correctly).
+const EXAMPLE = { dir: 'example/chr1_slice.ryxdi/', files: ['manifest.toml', 'buckets.parquet', 'inverted/shard.0.parquet'], reads: 'example/example.fq.gz' };
 let exampleActive = false;
 async function tryExample() {
   if (running || indexDownloading) return;
-  let reads;
-  try { const r = await fetch(EXAMPLE.reads); if (!r.ok) throw new Error(`${r.status} fetching the example reads`); reads = new File([await r.blob()], 'example.fq.gz'); }
+  const get = async (rel, name) => { const r = await fetch(new URL(rel, location.href)); if (!r.ok) throw new Error(`${r.status} fetching the example (${rel})`); return new File([await r.blob()], name); };
+  let reads, files;
+  try { [reads, ...files] = await Promise.all([get(EXAMPLE.reads, 'example.fq.gz'), ...EXAMPLE.files.map((f) => get(EXAMPLE.dir + f, f.split('/').pop()))]); }
   catch (e) { setIdxStatus('Error: ' + e.message, true); window.__error = e.message; return; }
   $('useLocal').checked = false; $('srcLocal').hidden = true; $('localDetails').open = false;
   $('fq2').value = ''; $('fq2').dispatchEvent(new Event('change')); setFiles('fq1', reads);
-  mount('Opening the example index…', { source: 'url', base: EXAMPLE.index, chunkBytes: 8 * 1024 * 1024, bundleMm: null, cache: false });
+  mountLocal(files); setIdxStatus('Opening the example index…');
   exampleActive = true; $('exampleRow').hidden = true;
 }
 function leaveExample() { if (store.get('rype.cache')) mountUrl(indexUrl); else askConsent(indexUrl); }

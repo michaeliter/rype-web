@@ -53,6 +53,7 @@ async function remoteSize(url) {
   const size = parseInt(head.headers.get('Content-Length') || '', 10);
   if (!head.ok || !(size > 0)) throw new Error(`cannot size ${url} (server must expose Content-Length)`);
   if (head.headers.get('Accept-Ranges') !== 'bytes') throw new Error(`${url}: server does not advertise byte ranges`);
+  if (head.headers.get('Content-Encoding')) throw new Error(`${url}: the server compresses this file on the wire (Content-Encoding), so byte ranges would address the compressed bytes; serve it uncompressed`);
   return size;
 }
 function patchWorkerfsRead(M) {
@@ -94,6 +95,7 @@ async function remoteInfo(url) {
   const size = parseInt(head.headers.get('Content-Length') || '', 10);
   if (!head.ok || !(size > 0)) throw new Error(`cannot size ${url} (server must expose Content-Length)`);
   if (head.headers.get('Accept-Ranges') !== 'bytes') throw new Error(`${url}: server does not advertise byte ranges`);
+  if (head.headers.get('Content-Encoding')) throw new Error(`${url}: the server compresses this file on the wire (Content-Encoding), so byte ranges would address the compressed bytes; serve it uncompressed`);
   return { size, tag: head.headers.get('ETag') || head.headers.get('Last-Modified') || '' };
 }
 // Return the cached File for url, downloading (or resuming) it first if needed.

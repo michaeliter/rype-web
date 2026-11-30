@@ -39,7 +39,10 @@ under `docs/rype/`.
   (Index card, "Try the example") runs without either.
 - **Server**: the default index bundle is
   `https://ftp.microbio.me/pub/rype/host-filter/v1/`, which serves `Range` and
-  CORS headers. `?index=<url>` points the page at another bundle.
+  CORS headers. `?index=<url>` points the page at another bundle. The server
+  must send the index files uncompressed: byte ranges address the bytes on the
+  wire, so a host that gzips `.parquet` responses (GitHub Pages does) breaks
+  the reader, and the page refuses such a URL with a message saying so.
 
 ## How it works
 
