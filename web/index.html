@@ -149,7 +149,7 @@
         <div class="actions"><button id="consentYes" class="primary">Download and keep it</button><button id="consentNo" class="secondary">Stream it each time</button></div>
       </section>
       <p id="idxNote" class="quiet" hidden style="margin-top:6px"><span id="idxNoteText"></span> <button id="idxNoteBtn" class="linkish"></button></p>
-      <p id="exampleRow" class="quiet" style="margin-top:10px">Just looking? <button id="tryExample" class="linkish">Try the example</button>: a slice of human chromosome 1 and 4,000 short reads, half of them human. About 1.5 MB, nothing stored.</p>
+      <p id="exampleRow" class="quiet" style="margin-top:10px">Just looking? <button id="tryExample" class="linkish">Try the example</button>.</p>
       <p id="cacheRow" class="quiet" hidden style="margin-top:6px">Stored in this browser: <span id="cacheBytes"></span>. <button id="clearCache" class="linkish">Remove</button></p>
       <details class="quiet" id="localDetails">
         <summary><input id="useLocal" type="checkbox" aria-label="Use a local index instead"> Use a local index instead <a class="aside" href="https://ftp.microbio.me/pub/rype/host-filter/v1/" target="_blank" rel="noopener" onclick="event.stopPropagation()">Download manually here</a></summary>
@@ -667,7 +667,7 @@ function onWorkerMessage(e) {
     indexReady = true; indexBuckets = d.buckets; setStep('stepIndex', 'ready'); updateRun(); setDownloading(false);
     window.__mount = { cached: d.cached, source: d.source };
     const mmNote = lastMount?.bundleMm ? ', with a minimap2 check for short reads' : '';
-    if (exampleActive) { setIdxStatus('Example index ready: a 1 Mb slice of human chromosome 1, with 4,000 reads in R1. Nothing is stored.'); idxNote('', 'Use the full human index instead', leaveExample); }
+    if (exampleActive) { setIdxStatus('Example index ready: a 1 Mb slice of human chromosome 1, with 4,000 reads in R1.'); idxNote('', 'Use the full human index instead', leaveExample); }
     else if (d.cached) setIdxStatus(`Human index ready, stored in this browser${mmNote}.`);
     else if (d.source === 'url') { setIdxStatus(`Index ready, streamed from the server on every run (slower)${mmNote}.`); idxNote('', 'Download and keep it instead', () => { store.set('rype.cache', 'keep'); mountUrl(lastMount.base); }); }
     else setIdxStatus(`Index ready: ${fmt(d.buckets)} bucket(s), ${fmtBytes(d.shardBytes)}${mmNote}.`);
