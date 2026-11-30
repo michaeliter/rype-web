@@ -140,6 +140,7 @@
       <svg class="fruit" viewBox="0 0 26 26" aria-hidden="true"><circle cx="13" cy="13" r="10"/><path class="stalk" d="M13 4v-3"/></svg>
       <h2>Index</h2>
       <p id="idxStatus" class="status">Loading the human index…</p>
+      <p id="browserNote" class="quiet" hidden style="margin-top:6px"></p>
       <div id="idxBarRow" class="barRow" hidden><svg id="idxBar" class="helix" role="progressbar" aria-label="Index download"></svg><span id="idxPct" class="pct">0%</span><button id="idxStop" class="linkish">Stop download</button></div>
       <section id="consent" class="consent" hidden aria-labelledby="consentTitle">
         <h3 id="consentTitle">Keep the human index in this browser?</h3>
@@ -233,13 +234,35 @@ spawnWorker();
 // wasm32 maximum; Safari may allow less, which showed up as rype trapping on heap growth.
 // ?heapGB= stands in for the probe (tests, and to try a smaller limit by hand).
 const GIB = 2 ** 30, MM_PART_HEAP = 3 * GIB; // a CHM13 part needs up to ~2.8 GiB loaded
-let heapBytes = 4 * GIB;
+let heapBytes = 4 * GIB, simd = true;
 const heapProbe = new Promise((resolve) => {
-  const q = parseFloat(qs.get('heapGB')); if (q > 0) return resolve(q * GIB);
-  const w = new Worker('probe_worker.js?v=' + Date.now()), done = (b) => { w.terminate(); resolve(b); };
-  w.onmessage = (e) => done(e.data.bytes); w.onerror = () => done(4 * GIB); setTimeout(() => done(4 * GIB), 15000);
-}).then((b) => { heapBytes = b; window.__heapBytes = b; dev(`heap probe: ${(b / GIB).toFixed(1)} GiB per worker` + (b < MM_PART_HEAP ? '; minimap2 pass disabled' : '')); updatePlan(); return b; });
-const mmFits = () => heapBytes >= MM_PART_HEAP;
+  const q = parseFloat(qs.get('heapGB')); if (q > 0) return resolve({ bytes: q * GIB, syncAccess: true, simd: true });
+  const w = new Worker('probe_worker.js?v=' + Date.now()), done = (m) => { w.terminate(); resolve(m); }, assume = { bytes: 4 * GIB, syncAccess: true, simd: true }; // no answer: assume a capable browser rather than block it
+  w.onmessage = (e) => done(e.data); w.onerror = () => done(assume); setTimeout(() => done(assume), 15000);
+}).then((m) => {
+  heapBytes = m.bytes; simd = m.simd; window.__heapBytes = m.bytes;
+  dev(`heap probe: ${(m.bytes / GIB).toFixed(1)} GiB per worker` + (m.bytes < MM_PART_HEAP ? '; minimap2 pass disabled' : '') + (m.simd ? '' : '; no wasm SIMD, minimap2 pass disabled'));
+  if (!m.syncAccess) blockBrowser('This browser cannot run RYpe: its workers cannot open files in private storage (OPFS synchronous access handles).');
+  updatePlan(); return m.bytes;
+});
+const mmFits = () => heapBytes >= MM_PART_HEAP && simd;
+// Browser check. Hard requirements (the page cannot work): WebAssembly, OPFS, and sync
+// access handles in workers (reported by the probe). Everything else degrades: no wasm SIMD
+// or a heap under 3 GiB drops the minimap2 pass; no navigator.deviceMemory means one worker
+// per pass (memoryGB), which is noted because it is the difference between Chrome and the
+// rest. Blocking hides the index choices and keeps RYpen off; the message names browsers
+// known to work.
+let browserBlocked = false;
+const BROWSERS_OK = 'Current desktop Chrome, Edge, Safari and Firefox work.';
+function blockBrowser(why) {
+  browserBlocked = true; indexReady = false; lastMount = null; window.__error = why;
+  for (const id of ['consent', 'exampleRow', 'localDetails', 'idxNote', 'cacheRow', 'idxBarRow']) $(id).hidden = true;
+  setIdxStatus(`${why} ${BROWSERS_OK}`, true); updateRun();
+}
+function checkBrowser() {
+  if (typeof WebAssembly !== 'object' || !navigator.storage?.getDirectory) return blockBrowser('This browser cannot run RYpe: it has no private file storage for web pages (OPFS), which RYpe needs for the index and the output.');
+  if (!navigator.deviceMemory) { $('browserNote').hidden = false; $('browserNote').textContent = 'This browser does not report its memory, so RYpe uses one worker per pass and runs slower than in Chrome or Edge.'; }
+}
 let indexReady = false, running = false, mmUrlOverride = null, indexBuckets = 1, indexDownloading = false, downloadPct = 0; // mmUrlOverride: ?mmi= for the harness, a second pass without a bundle
 const fmt = (n) => n.toLocaleString();
 const fmtDur = (ms) => { const t = Math.round(ms / 1000); return t < 60 ? `${t} s` : t < 3600 ? `${Math.floor(t / 60)} min ${t % 60} s` : `${Math.floor(t / 3600)} h ${Math.floor(t % 3600 / 60)} min`; };
@@ -312,7 +335,7 @@ function setStep(id, state) {
   if (state === 'ready' && !still) anime.animate(el.querySelector('.fruit'), { scale: [1, 1.3, 1], duration: 550, ease: 'outBack' });
 }
 function updateRun() {
-  $('run').disabled = !r1() || running || !lastMount; $('run').hidden = running; $('cancel').hidden = !running; // off until an index is chosen (download, stream, local, or the example); while one loads a click says why it has to wait
+  $('run').disabled = !r1() || running || !lastMount || browserBlocked; $('run').hidden = running; $('cancel').hidden = !running; // off until an index is chosen (download, stream, local, or the example); while one loads a click says why it has to wait
   setStep('stepReads', r1() ? 'ready' : 'waiting');
   if (!running) setStep('stepRun', indexReady && r1() ? 'ready' : 'waiting');
   updatePlan();
@@ -340,6 +363,7 @@ async function mountUrl(base) {
   mount(streaming() ? 'Opening the index from the server…' : 'Loading the human index…', { source: 'url', base, chunkBytes: (parseFloat(qs.get('chunkMB')) || 8) * 1024 * 1024, bundleMm, cache: !streaming() });
 }
 function mount(status, src) {
+  if (browserBlocked) return;
   indexReady = false; exampleActive = false; $('consent').hidden = true; $('exampleRow').hidden = false;
   setStep('stepIndex', 'busy'); updateRun(); setIdxStatus(status); setDownloading(false); idxNote(null);
   lastMount = { type: 'mount', workers: workerCount(), simulateFail: qs.get('simulateFail'), ...src };
@@ -354,6 +378,7 @@ const streaming = () => qs.has('cache') ? qs.get('cache') === '0' : store.get('r
 // RYpen stays off, but the rest of the page (and the example) can be used freely.
 let consentBase = null;
 function askConsent(base) {
+  if (browserBlocked) return;
   consentBase = base; indexReady = false; lastMount = null; exampleActive = false;
   $('consent').hidden = false; $('exampleRow').hidden = false; setStep('stepIndex', 'waiting'); setIdxStatus('Choose how RYpe should get the human index.'); setDownloading(false); idxNote(null); updateRun();
 }
@@ -368,7 +393,7 @@ $('consentNo').addEventListener('click', () => { store.set('rype.cache', 'stream
 const EXAMPLE = { dir: 'example/chr1_slice.ryxdi/', files: ['manifest.toml', 'buckets.parquet', 'inverted/shard.0.parquet'], reads: 'example/example.fq.gz' };
 let exampleActive = false;
 async function tryExample() {
-  if (running || indexDownloading) return;
+  if (running || indexDownloading || browserBlocked) return;
   const get = async (rel, name) => { const r = await fetch(new URL(rel, location.href)); if (!r.ok) throw new Error(`${r.status} fetching the example (${rel})`); return new File([await r.blob()], name); };
   let reads, files;
   try { [reads, ...files] = await Promise.all([get(EXAMPLE.reads, 'example.fq.gz'), ...EXAMPLE.files.map((f) => get(EXAMPLE.dir + f, f.split('/').pop()))]); }
@@ -474,12 +499,13 @@ const mmUrl = () => mmUrlOverride || (!$('useLocal').checked && lastMount?.bundl
 function mmAvailable() { return !!mmUrl() || [...$('mmFiles').files].some((f) => /\.mmi$/i.test(f.name)); }
 function updatePlan() {
   const rt = radio('rt'), el = $('plan');
+  if (browserBlocked) { el.textContent = 'RYpe cannot run in this browser.'; return; }
   if (!lastMount && !running) { el.textContent = 'Choose an index first: download it, stream it, or try the example.'; return; }
   if (!r1() || !rt) { el.textContent = mode === 'classify' ? 'Classify: one row per read and bucket.' : 'Human reads are picked out and the rest is handed back as FASTQ.'; return; }
   const thr = `containment threshold ${threshold()}`;
   if (mode === 'classify') el.textContent = `Classify with RYpe, ${thr}.`;
   else if (rt === 'long') el.textContent = `Long reads: RYpe picks out anything at or above ${thr}.`;
-  else if (mmAvailable() && !mmFits()) el.textContent = `Short reads: RYpe only (${thr}). This browser allows only ${(heapBytes / GIB).toFixed(1)} GB of memory per worker, too little for the minimap2 check.`;
+  else if (mmAvailable() && !mmFits()) el.textContent = `Short reads: RYpe only (${thr}). ` + (simd ? `This browser allows only ${(heapBytes / GIB).toFixed(1)} GB of memory per worker, too little for the minimap2 check.` : 'This browser has no wasm SIMD, which the minimap2 check needs.');
   else if (mmAvailable()) el.textContent = `Short reads: RYpe first (${thr}), then minimap2 double-checks what survives.`;
   else el.textContent = `Short reads: RYpe only (${thr}). This index has no minimap2 part, so there is no second check.`;
 }
@@ -751,7 +777,9 @@ function demoOptions() {
 }
 function useLocalIndex() { $('useLocal').checked = true; $('srcLocal').hidden = false; $('localDetails').open = true; }
 renderPicks();
-if (qs.get('example')) { tryExample(); if (qs.get('demo')) { demoOptions(); window.__start(); } } // ?example=1: straight into the example
+checkBrowser();
+if (browserBlocked) {} // the block message is the page; nothing is mounted
+else if (qs.get('example')) { tryExample(); if (qs.get('demo')) { demoOptions(); window.__start(); } } // ?example=1: straight into the example
 else if (qs.get('demo') === 'manual') { // uploads via the pickers; ?index= keeps the URL index (reads still uploaded)
   demoOptions(); if (qs.get('index')) mountUrl(indexUrl); else { useLocalIndex(); unmount('Choose a .ryxdi folder.'); }
   $('idx').removeAttribute('webkitdirectory'); $('idx').removeAttribute('directory'); // automation cannot fill a directory picker

@@ -93,7 +93,8 @@ try {
     for (const f of r.files || []) if (f.b64) { f.text = zlib.gunzipSync(Buffer.from(f.b64, 'base64')).toString(); delete f.b64; } // all members, as a reader would see it
     const secs = ((Date.now() - t0) / 1000).toFixed(1);
     const problems = [];
-    if (r.error) problems.push(`error: ${r.error}`);
+    if (c.expect?.error_includes) { if (!r.error || !r.error.includes(c.expect.error_includes)) problems.push(`error: got ${r.error}, want one including "${c.expect.error_includes}"`); } // the case expects the page to refuse
+    else if (r.error) problems.push(`error: ${r.error}`);
     else {
       const e = c.expect || {};
       for (const k of ['total', 'affected', 'rypeRemoved', 'mmRemoved', 'readType', 'threshold']) if (e[k] != null && r[k] !== e[k]) problems.push(`${k}: got ${r[k]}, want ${e[k]}`);

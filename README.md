@@ -17,9 +17,12 @@ under `docs/rype/`.
 
 ## Requirements for users
 
-- **Browser**: tested on desktop Chrome and Chromium-based Edge. Firefox and
-  Safari are untested; the page relies on OPFS synchronous access handles in
-  workers and on 4 GB wasm32 worker heaps.
+- **Browser**: tested on desktop Chrome, Chromium-based Edge and Safari;
+  Firefox (111 or later) should work but is untested. The page relies on OPFS
+  synchronous access handles in workers and on multi-GB wasm32 worker heaps.
+  At load it checks for WebAssembly, OPFS and sync access handles and, if one
+  is missing, says so in the Index step instead of offering an index; a
+  browser without `navigator.deviceMemory` gets a note that runs are slower.
 - **Memory**: the default of 4 RYpe workers plus 4 minimap2 workers wants about
   16 GB of RAM. On Chromium the page scales the worker count down when
   `navigator.deviceMemory` reports less, and halves the minimap2 width after a

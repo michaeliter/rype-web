@@ -9,6 +9,8 @@
     "expect": { "total": 9000, "affected": 6044, "cached": true } },
   { "name": "example-runs-without-consent", "query": "example=1&workers=2&batchMB=0.3",
     "expect": { "total": 4000, "affected": 2000, "cached": false } },
+  { "name": "browser-without-opfs-is-refused", "query": "example=1", "navigator": { "storage": null },
+    "expect": { "error_includes": "cannot run RYpe" } },
   { "name": "wol-paired-classify-url-gz-2workers", "query": "idx=wol2_12&src=url&paired=1&mode=classify&gz=1&workers=2&batchMB=0.3&thr=0.1",
     "expect": { "total": 9000, "affected": 6044, "files": [ { "sha256_of": "testdata/wol_truth_paired.tsv" } ] } },
   { "name": "wol-single-classify", "query": "idx=wol2_12&src=local&mode=classify&workers=2&batchMB=0.3&thr=0.1",

@@ -46,6 +46,9 @@ skips for the human and CHM13 cases; that is expected, not a failure.
 - `navigator`: fields to override on `navigator` before the page loads
   (`{"deviceMemory": null}` makes Chrome look like Safari). `expect.workers` and
   `expect.mmWorkers` check the counts the page chose.
+- `expect.error_includes`: the page is expected to refuse (set `window.__error`)
+  with a message containing the text, e.g. the browser check with
+  `navigator: {"storage": null}`.
 - `click`: a CSS selector clicked once visible, before the run starts (the
   consent card buttons `#consentYes` / `#consentNo`). `cancel: true |
   "<stage>"` presses Cancel at that stage and checks the rerun. `clear: "<picker
