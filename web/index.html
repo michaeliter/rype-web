@@ -57,15 +57,16 @@
   button.linkish { font:inherit; border:0; background:none; color:var(--peel); text-decoration:underline; cursor:pointer; padding:0; }
   .quiet label.block { display:block; color:var(--ink); font-weight:500; margin-bottom:6px; }
   .file { display:flex; gap:8px; align-items:center; }
-  .file input[type=file] { flex:1; min-width:0; color:var(--soft); font-size:.9rem; }
-  input[type=file]::file-selector-button, .pick, button.secondary { font:inherit; font-weight:500; border:1px solid var(--rule); background:var(--paper); color:var(--ink); border-radius:999px; padding:7px 14px; cursor:pointer; }
-  input[type=file]::file-selector-button { margin-right:10px; }
+  /* Local index pickers: the native input is kept off screen (Safari draws a white document
+     icon beside its file name) and a label + text stand in for it. */
+  .file input[type=file], .drop input[type=file] { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
+  .file .fname { flex:1; min-width:0; color:var(--soft); font-size:.9rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+  .pick, button.secondary { font:inherit; font-weight:500; border:1px solid var(--rule); background:var(--paper); color:var(--ink); border-radius:999px; padding:7px 14px; cursor:pointer; }
   /* Reads: a drop zone that lists the chosen files as fruit chips. */
   .drop { border:1.5px dashed var(--rule); background:var(--paper); border-radius:16px; padding:16px 18px; transition:border-color .2s, background .2s; }
   .drop.over { border-color:var(--leaf); background:color-mix(in srgb, var(--leaf) 10%, var(--paper)); }
   .drop .picks { display:flex; flex-wrap:wrap; gap:10px; align-items:center; }
   .drop .hint { color:var(--soft); font-size:.95rem; }
-  .drop input[type=file] { position:absolute; width:1px; height:1px; opacity:0; pointer-events:none; }
   .chip { display:inline-flex; align-items:center; gap:8px; border:1px solid var(--rule); background:var(--ground); border-radius:999px; padding:5px 6px 5px 12px; font-size:.95rem; max-width:100%; }
   .chip span { overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
   .chip small { color:var(--soft); }
@@ -177,9 +178,9 @@
         <summary><input id="useLocal" type="checkbox" aria-label="Use a local index instead"> Use a local index instead <a class="aside" href="https://ftp.microbio.me/pub/rype/host-filter/v1/" target="_blank" rel="noopener" onclick="event.stopPropagation()">Download manually here</a></summary>
         <div id="srcLocal" hidden>
           <div class="field"><label class="block" for="idx">RYpe index folder (.ryxdi)</label>
-            <div class="file"><input id="idx" type="file" webkitdirectory directory multiple><button class="clear" data-clear="idx" title="Clear index" aria-label="Clear index">×</button></div></div>
+            <div class="file"><input id="idx" type="file" webkitdirectory directory multiple><label class="pick" for="idx">Choose folder</label><span class="fname" id="idxName"></span><button class="clear" data-clear="idx" title="Clear index" aria-label="Clear index">×</button></div></div>
           <div class="field"><label class="block" for="mmFiles">minimap2 index for short reads: the .mmi and its .parts.json (optional)</label>
-            <div class="file"><input id="mmFiles" type="file" multiple accept=".mmi,.json"><button class="clear" data-clear="mmFiles" title="Clear minimap2 index" aria-label="Clear minimap2 index">×</button></div></div>
+            <div class="file"><input id="mmFiles" type="file" multiple accept=".mmi,.json"><label class="pick" for="mmFiles">Choose files</label><span class="fname" id="mmFilesName"></span><button class="clear" data-clear="mmFiles" title="Clear minimap2 index" aria-label="Clear minimap2 index">×</button></div></div>
         </div>
       </details>
     </li>
@@ -475,6 +476,14 @@ $('idx').addEventListener('change', (e) => {
   if (lastMount?.source === 'local') unmount('Choose a .ryxdi folder.'); // only the mounted index is affected by clearing its picker
 });
 $('mmFiles').addEventListener('change', updatePlan);
+// What the local pickers hold, in words (the native inputs are off screen).
+function renderLocalPicks() {
+  const idx = [...$('idx').files], folder = idx[0]?.webkitRelativePath.split('/')[0];
+  $('idxName').textContent = idx.length ? `${folder ? folder + ', ' : ''}${idx.length} file${idx.length === 1 ? '' : 's'}` : 'No folder chosen';
+  const mm = [...$('mmFiles').files]; $('mmFilesName').textContent = mm.length ? mm.map((f) => f.name).join(', ') : 'No files chosen';
+}
+for (const id of ['idx', 'mmFiles']) $(id).addEventListener('change', renderLocalPicks);
+renderLocalPicks();
 // × beside each file: empty the input and notify its change listener, no reload needed.
 const clearFiles = (id) => { const el = $(id); el.value = ''; el.dispatchEvent(new Event('change')); };
 document.addEventListener('click', (e) => { const b = e.target.closest('button.clear'); if (b) clearFiles(b.dataset.clear); });
